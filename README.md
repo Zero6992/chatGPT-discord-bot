@@ -127,6 +127,7 @@ channel, or `/private` to return to your separate private conversation.
 | --- | --- | --- |
 | OpenAI | Text chat; image generation and editing | `OPENAI_API_KEY` |
 | Anthropic | Claude text chat | `ANTHROPIC_API_KEY` |
+| MiniMax H3 | Text-to-image | `MINIMAX_API_KEY` |
 | Google Gemini | Text chat; Veo text-to-video and image-to-video | `GEMINI_API_KEY` |
 | xAI Grok | Text chat; image search; text-to-video | `XAI_API_KEY` |
 | DeepSeek | Text chat | `DEEPSEEK_API_KEY` |
@@ -276,6 +277,12 @@ API key, then select an alias explicitly:
 /video prompt:An orange ball rolling on a white table model:xai_video
 /image_search query:Taipei 101 at sunset model:image_search
 ```
+
+For MiniMax H3, use `/draw prompt:A watercolor fox model:h3` without an attachment.
+The example uses the global endpoint. For a China-region key, set the backend's
+`base_url` to `https://api.minimax.cn/v1`. Set the alias's `model` to
+`MiniMax-H3-Image-Highspeed` to use the high-speed variant. Generation can take
+up to ten minutes and a disconnected request may still be billed.
 
 Attach a PNG/JPEG to `/draw` to edit it. The OpenAI image example requests low
 quality at 1024×1024. The xAI video example requests one second at 480p; the `video`

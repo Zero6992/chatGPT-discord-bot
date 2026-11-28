@@ -38,6 +38,8 @@ def make_provider(kind, handler, monkeypatch, maximum=100000):
             else {Capability.TEXT_TO_VIDEO, Capability.IMAGE_TO_VIDEO}
         )
     )
+    if kind == "minimax":
+        caps = {Capability.TEXT_TO_IMAGE}
     backend = Backend(
         kind,
         kind,
@@ -49,6 +51,7 @@ def make_provider(kind, handler, monkeypatch, maximum=100000):
         backend,
         {
             "openai": "gpt-image-2",
+            "minimax": "MiniMax-H3-Image",
             "gemini": "veo-3.1-generate-preview",
             "xai": "grok-imagine-video",
         }[kind],
@@ -385,3 +388,36 @@ async def test_xai_video_rejects_unsupported_edit_invalid_session_and_download_r
         await provider.download(XAI_URI)
     assert len(calls) == 1
     await provider.close()
+
+
+@pytest.mark.parametrize(
+    "status,payload,state",
+    [
+        (200, {"data": [{"error": {"code": "1027", "message": "private diagnostic"}}]}, "failed"),
+        (429, {"type": "error", "error": {"message": "private diagnostic"}}, "unknown"),
+    ],
+)
+async def test_h3_generation_errors_are_redacted_and_never_retried(
+    service, monkeypatch, status, payload, state
+):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(status, json=payload)
+
+    provider = make_provider("minimax", handler, monkeypatch)
+    service.settings.models["media"] = provider.model
+    media = MediaService(service.settings, service.store, service, {"media": provider})
+
+    async def progress(text):
+        pass
+
+    try:
+        with pytest.raises(BotError) as error:
+            await media.generate(SCOPE, "media", "prompt", "h3-job", progress=progress)
+        assert "private diagnostic" not in str(error.value)
+        assert (await service.store.job("h3-job", SCOPE))["state"] == state
+        assert len(calls) == 1
+    finally:
+        await media.close()

@@ -15,6 +15,7 @@ from src.domain import BotError, Capability
 
 OFFICIAL_URLS = {
     "openai": "https://api.openai.com/v1",
+    "minimax": "https://api.minimax.io/v1",
     "anthropic": "https://api.anthropic.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "xai": "https://api.x.ai/v1",
@@ -245,7 +246,10 @@ def load_settings(path: Path) -> Settings:
                     or parsed.fragment
                 ):
                     raise BotError("Invalid administrator base URL.")
-                if kind != "compatible" and url.rstrip("/") != OFFICIAL_URLS[kind]:
+                official_urls = {OFFICIAL_URLS.get(kind)}
+                if kind == "minimax":
+                    official_urls.add("https://api.minimax.cn/v1")
+                if kind != "compatible" and backend.base_url not in official_urls:
                     raise BotError(
                         "Official backends use official origins; configure custom servers as compatible."
                     )
@@ -274,6 +278,8 @@ def load_settings(path: Path) -> Settings:
             if not caps or not isinstance(values["model"], str) or not values["model"].strip():
                 raise BotError("A model needs an explicit ID and capabilities.")
             implemented = {Capability.CHAT}
+            if backend.kind == "minimax":
+                implemented = {Capability.TEXT_TO_IMAGE}
             if backend.kind == "openai":
                 implemented |= {Capability.TEXT_TO_IMAGE, Capability.IMAGE_TO_IMAGE}
             if backend.kind == "gemini":
@@ -287,21 +293,18 @@ def load_settings(path: Path) -> Settings:
                     "Unsupported capability combination; configure separate chat/search/media aliases."
                 )
             params = values.get("parameters", {})
-            allowed = (
-                {"max_output_tokens", "max_turns"}
-                if Capability.IMAGE_SEARCH in caps
-                else CHAT_PARAMS[backend.kind]
-                if Capability.CHAT in caps
-                else (
-                    {"size", "quality"}
-                    if backend.kind == "openai"
-                    else (
-                        {"aspect_ratio", "duration_seconds", "resolution"}
-                        if backend.kind == "xai"
-                        else {"aspect_ratio", "duration_seconds"}
-                    )
-                )
-            )
+            if Capability.IMAGE_SEARCH in caps:
+                allowed = {"max_output_tokens", "max_turns"}
+            elif Capability.CHAT in caps:
+                allowed = CHAT_PARAMS[backend.kind]
+            elif backend.kind == "minimax":
+                allowed = {"size"}
+            elif backend.kind == "openai":
+                allowed = {"size", "quality"}
+            elif backend.kind == "xai":
+                allowed = {"aspect_ratio", "duration_seconds", "resolution"}
+            else:
+                allowed = {"aspect_ratio", "duration_seconds"}
             if set(params) - allowed:
                 raise BotError(f"Unsupported parameters for model {name}.")
             if "max_turns" in params and (
