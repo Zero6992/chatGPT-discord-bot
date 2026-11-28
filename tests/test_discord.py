@@ -106,8 +106,10 @@ async def test_auto_replies_ignore_bots_and_unlisted_channels(settings, service)
     await client.close()
 
 
-async def test_actual_draw_command_downloads_and_delivers_privately(settings, service, monkeypatch):
+@pytest.mark.parametrize("kind", ["openai", "minimax"])
+async def test_actual_draw_command_delivers_privately(settings, service, monkeypatch, kind):
     import base64
+    import json
 
     import httpx
 
@@ -117,12 +119,25 @@ async def test_actual_draw_command_downloads_and_delivers_privately(settings, se
     calls = []
 
     def handler(request):
-        assert request.url.path.endswith("/images/edits")
-        assert PNG in request.content
+        if kind == "minimax":
+            assert str(request.url) == "https://api.minimax.io/v1/images/generations"
+            assert request.method == "POST"
+            assert request.headers["authorization"] == "Bearer media-test-secret"
+            assert request.extensions["timeout"]["read"] >= 600
+            assert json.loads(request.content) == {
+                "model": "MiniMax-H3-Image",
+                "prompt": "paint",
+                "n": 1,
+                "response_format": "b64_json",
+                "output_format": "png",
+            }
+        else:
+            assert request.url.path.endswith("/images/edits")
+            assert PNG in request.content
         calls.append(request)
         return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(PNG).decode()}]})
 
-    provider = make_provider("openai", handler, monkeypatch)
+    provider = make_provider(kind, handler, monkeypatch)
     settings.models["media"] = provider.model
     client = create_bot(settings)
     client._connection.user = SimpleNamespace(id=1)
@@ -147,8 +162,10 @@ async def test_actual_draw_command_downloads_and_delivers_privately(settings, se
     )
     attachment = SimpleNamespace(size=len(PNG), read=AsyncMock(return_value=PNG))
     try:
-        await client.tree.get_command("draw").callback(target, "paint", "media", attachment)
-        attachment.read.assert_awaited_once()
+        await client.tree.get_command("draw").callback(
+            target, "paint", "media", attachment if kind == "openai" else None
+        )
+        assert attachment.read.await_count == (1 if kind == "openai" else 0)
         assert len(calls) == 1 and len(delivered) == 1
         assert delivered[0].fp.closed
         assert (await service.store.job("123", await client.scope(target)))["state"] == "delivered"

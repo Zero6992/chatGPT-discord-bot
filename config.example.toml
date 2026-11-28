@@ -50,6 +50,18 @@ model = "gpt-image-2"
 capabilities = ["text-to-image", "image-to-image"]
 parameters = { size = "1024x1024", quality = "low" }
 
+[backends.minimax]
+kind = "minimax"
+api_key_env = "MINIMAX_API_KEY"
+# For a China-region key, uncomment the regional endpoint.
+# base_url = "https://api.minimax.cn/v1"
+
+[models.h3]
+backend = "minimax"
+model = "MiniMax-H3-Image"
+capabilities = ["text-to-image"]
+parameters = { size = "1024x1024" }
+
 [backends.anthropic]
 kind = "anthropic"
 api_key_env = "ANTHROPIC_API_KEY"

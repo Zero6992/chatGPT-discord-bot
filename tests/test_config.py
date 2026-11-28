@@ -103,3 +103,23 @@ def test_custom_key_and_new_model_id(tmp_path, monkeypatch):
     monkeypatch.setenv("CUSTOM_KEY", "example")
     assert settings.models["local"].backend.key() == "example"
     assert settings.models["local"].model == "new-model-without-code-changes"
+
+
+def test_h3_regional_origin_and_capabilities(tmp_path):
+    regional = EXAMPLE.replace(
+        'kind = "minimax"', 'kind = "minimax"\nbase_url = "https://api.minimax.cn/v1"'
+    )
+    settings = load_settings(
+        write(tmp_path, regional.replace("MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed"))
+    )
+    h3 = settings.models["h3"]
+    assert h3.backend.base_url == "https://api.minimax.cn/v1"
+    assert h3.model == "MiniMax-H3-Image-Highspeed"
+    assert h3.capabilities == {Capability.TEXT_TO_IMAGE}
+    for invalid in [
+        regional.replace("api.minimax.cn", "invalid.example"),
+        EXAMPLE.replace('capabilities = ["text-to-image"]', 'capabilities = ["image-to-image"]'),
+        EXAMPLE.replace('capabilities = ["text-to-image"]', 'capabilities = ["chat"]'),
+    ]:
+        with pytest.raises(BotError):
+            load_settings(write(tmp_path, invalid))

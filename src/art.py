@@ -18,6 +18,8 @@ from src.providers import HTTPTransport
 from src.service import ConversationService
 from src.storage import Scope, Store
 
+H3_TIMEOUT = 600
+
 
 class MediaJobFailed(BotError):
     """A provider reported a terminal failure; do not keep polling it."""
@@ -51,7 +53,15 @@ class MediaProvider:
             Capability.IMAGE_TO_IMAGE if source is not None else Capability.TEXT_TO_IMAGE
         )
         fields = {"model": self.model.model, "prompt": prompt, "n": 1, **self.model.parameters}
-        if source is None:
+        if self.model.backend.kind == "minimax":
+            fields.update(response_format="b64_json", output_format="png")
+            result = await self.http.request(
+                "POST",
+                "images/generations",
+                json=fields,
+                timeout=httpx.Timeout(H3_TIMEOUT, connect=10),
+            )
+        elif source is None:
             result = await self.http.request("POST", "images/generations", json=fields)
         else:
             mime = input_image(source, self.maximum)
@@ -64,7 +74,14 @@ class MediaProvider:
                 },
             )
         try:
-            encoded = result["data"][0]["b64_json"]
+            item = result["data"][0]
+            if (
+                self.model.backend.kind == "minimax"
+                and isinstance(item, dict)
+                and item.get("error") is not None
+            ):
+                raise MediaJobFailed("MiniMax could not generate the requested image.")
+            encoded = item["b64_json"]
             if not isinstance(encoded, str) or len(encoded) > (self.maximum + 2) // 3 * 4:
                 raise BotError("Generated image exceeds the attachment limit.")
             data = base64.b64decode(encoded, validate=True)
@@ -255,7 +272,7 @@ class MediaService:
             input_image(source, self.settings.attachment_bytes)
         try:
             async with (
-                asyncio.timeout(self.settings.media_timeout),
+                asyncio.timeout(self.settings.media_timeout) as deadline,
                 self.conversations.gate.hold(scope.key),
             ):
                 fingerprint = model.fingerprint()
@@ -276,6 +293,9 @@ class MediaService:
                         await self.store.update_job(job_id, "pending", operation)
                         artifact = await self._poll(job_id, provider, operation, progress)
                     else:
+                        if model.backend.kind == "minimax":
+                            # Start the full generation window after admission and job creation.
+                            deadline.reschedule(asyncio.get_running_loop().time() + H3_TIMEOUT)
                         artifact = await provider.image(prompt, source)
                     await self.store.update_job(job_id, "ready")
                     return artifact
