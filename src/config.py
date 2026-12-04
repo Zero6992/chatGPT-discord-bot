@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from src.domain import BotError, Capability
 
 OFFICIAL_URLS = {
+    "minimax-video": "https://api.minimax.io/v2",
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
@@ -245,7 +246,10 @@ def load_settings(path: Path) -> Settings:
                     or parsed.fragment
                 ):
                     raise BotError("Invalid administrator base URL.")
-                if kind != "compatible" and url.rstrip("/") != OFFICIAL_URLS[kind]:
+                official_urls = {OFFICIAL_URLS.get(kind)}
+                if kind == "minimax-video":
+                    official_urls.add("https://api.minimaxi.com/v2")
+                if kind != "compatible" and backend.base_url not in official_urls:
                     raise BotError(
                         "Official backends use official origins; configure custom servers as compatible."
                     )
@@ -274,6 +278,8 @@ def load_settings(path: Path) -> Settings:
             if not caps or not isinstance(values["model"], str) or not values["model"].strip():
                 raise BotError("A model needs an explicit ID and capabilities.")
             implemented = {Capability.CHAT}
+            if backend.kind == "minimax-video":
+                implemented = {Capability.TEXT_TO_VIDEO}
             if backend.kind == "openai":
                 implemented |= {Capability.TEXT_TO_IMAGE, Capability.IMAGE_TO_IMAGE}
             if backend.kind == "gemini":
@@ -297,7 +303,7 @@ def load_settings(path: Path) -> Settings:
                     if backend.kind == "openai"
                     else (
                         {"aspect_ratio", "duration_seconds", "resolution"}
-                        if backend.kind == "xai"
+                        if backend.kind in {"xai", "minimax-video"}
                         else {"aspect_ratio", "duration_seconds"}
                     )
                 )
@@ -335,15 +341,21 @@ def load_settings(path: Path) -> Settings:
                 raise BotError("Unsupported image size.")
             if "quality" in params and params["quality"] not in {"auto", "low", "medium", "high"}:
                 raise BotError("Unsupported image quality.")
-            if "aspect_ratio" in params and params["aspect_ratio"] not in {"16:9", "9:16"}:
-                raise BotError("Unsupported video aspect ratio.")
+            ratios = {"16:9", "9:16"}
             durations = set(range(1, 16)) if backend.kind == "xai" else {4, 6, 8}
+            resolutions = {"480p", "720p"}
+            if backend.kind == "minimax-video":
+                ratios |= {"21:9", "4:3", "1:1", "3:4"}
+                durations = set(range(4, 16))
+                resolutions = {"2K"}
+            if "aspect_ratio" in params and params["aspect_ratio"] not in ratios:
+                raise BotError("Unsupported video aspect ratio.")
             if "duration_seconds" in params and (
                 type(params["duration_seconds"]) is not int
                 or params["duration_seconds"] not in durations
             ):
                 raise BotError("Unsupported video duration.")
-            if "resolution" in params and params["resolution"] not in {"480p", "720p"}:
+            if "resolution" in params and params["resolution"] not in resolutions:
                 raise BotError("Unsupported video resolution.")
             models[name] = Model(name, backend, values["model"], caps, params)
         bot = data["bot"]

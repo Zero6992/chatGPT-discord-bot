@@ -112,6 +112,18 @@ model = "deepseek-v4-flash"
 capabilities = ["chat"]
 parameters = { max_output_tokens = 4096, thinking = "disabled" }
 
+[backends.minimax_video]
+kind = "minimax-video"
+api_key_env = "MINIMAX_API_KEY"
+# For a China-region key, uncomment the following line.
+# base_url = "https://api.minimaxi.com/v2"
+
+[models.h3_video]
+backend = "minimax_video"
+model = "MiniMax-H3"
+capabilities = ["text-to-video"]
+parameters = { duration_seconds = 4, resolution = "2K", aspect_ratio = "16:9" }
+
 # See docs/cli.md for isolated CLI provisioning. CLI backends are absent/disabled
 # by default. See config.account.example.toml for native account/subscription
 # login. CLI media remains unsupported.
