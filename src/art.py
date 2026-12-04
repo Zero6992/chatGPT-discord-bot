@@ -208,15 +208,16 @@ class MediaProvider:
             except ValueError:
                 raise BotError("Provider returned an invalid artifact URL.") from None
             host = parsed.hostname or ""
+            allowed = (
+                host == "vidgen.x.ai"
+                if self.model.backend.kind == "xai"
+                else (
+                    host in {"generativelanguage.googleapis.com", "storage.googleapis.com"}
+                    or host.endswith(".googleusercontent.com")
+                )
+            )
             if self.model.backend.kind == "minimax-video":
                 allowed = host in {"video-product.cdn.minimax.io", "cdn.hailuoai.com"}
-            elif self.model.backend.kind == "xai":
-                allowed = host == "vidgen.x.ai"
-            else:
-                allowed = host in {
-                    "generativelanguage.googleapis.com",
-                    "storage.googleapis.com",
-                } or host.endswith(".googleusercontent.com")
             if (
                 parsed.scheme != "https"
                 or parsed.username

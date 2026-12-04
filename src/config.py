@@ -303,11 +303,13 @@ def load_settings(path: Path) -> Settings:
                     if backend.kind == "openai"
                     else (
                         {"aspect_ratio", "duration_seconds", "resolution"}
-                        if backend.kind in {"xai", "minimax-video"}
+                        if backend.kind == "xai"
                         else {"aspect_ratio", "duration_seconds"}
                     )
                 )
             )
+            if backend.kind == "minimax-video":
+                allowed.add("resolution")
             if set(params) - allowed:
                 raise BotError(f"Unsupported parameters for model {name}.")
             if "max_turns" in params and (
