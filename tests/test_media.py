@@ -7,8 +7,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from src.art import MediaProvider, MediaService
-from src.config import OFFICIAL_URLS, Backend, Model
+from src.art import MediaJobFailed, MediaProvider, MediaService
+from src.config import OFFICIAL_URLS, Backend, Model, load_settings
 from src.domain import BotError, Capability
 from src.providers import HTTPTransport
 from src.storage import Scope
@@ -385,3 +385,79 @@ async def test_xai_video_rejects_unsupported_edit_invalid_session_and_download_r
         await provider.download(XAI_URI)
     assert len(calls) == 1
     await provider.close()
+
+
+async def test_h3_video_job_retrieval(service, monkeypatch):
+    model = load_settings(Path("config.example.toml")).models["h3_video"]
+    monkeypatch.setenv(model.backend.api_key_env, "example")
+    task_id = "424010985738629"
+    statuses = iter(["queued", "running", "succeeded", "succeeded"])
+    url = "https://video-product.cdn.minimax.io/output.mp4"
+    submissions = []
+
+    def handler(request):
+        if str(request.url) == url:
+            assert "authorization" not in request.headers
+            return httpx.Response(200, content=MP4)
+        assert request.headers["authorization"] == "Bearer example"
+        if request.method == "POST":
+            assert str(request.url) == "https://api.minimax.io/v2/video_generation"
+            submissions.append(json.loads(request.content))
+            return httpx.Response(200, json={"task_id": task_id})
+        assert str(request.url) == f"https://api.minimax.io/v2/query/video_generation/{task_id}"
+        status = next(statuses)
+        task = {"id": task_id, "status": status}
+        if status == "succeeded":
+            task["content"] = {"url": url}
+        return httpx.Response(200, json={"task": task})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = MediaProvider(model, 100000, HTTPTransport(model, client=client))
+    service.settings.models[model.name] = model
+    media = MediaService(
+        replace(service.settings, poll_interval=0.001),
+        service.store,
+        service,
+        {model.name: provider},
+    )
+
+    async def progress(text):
+        pass
+
+    try:
+        with pytest.raises(BotError):
+            await provider.submit_video("a sailboat", PNG)
+        artifact = await media.generate(
+            SCOPE, model.name, "a sailboat", "h3", video=True, progress=progress
+        )
+        assert artifact.data == MP4
+        assert (await service.store.job("h3", SCOPE))["operation"] == task_id
+        assert (await media.retrieve(SCOPE, "h3", progress=progress)).data == MP4
+        assert submissions == [
+            {
+                "model": "MiniMax-H3",
+                "content": [{"type": "text", "text": "a sailboat"}],
+                "duration": 4,
+                "resolution": "2K",
+                "ratio": "16:9",
+            }
+        ]
+    finally:
+        await media.close()
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+async def test_h3_terminal_failure(status, monkeypatch):
+    model = load_settings(Path("config.example.toml")).models["h3_video"]
+    monkeypatch.setenv(model.backend.api_key_env, "example")
+
+    def handler(request):
+        return httpx.Response(200, json={"task": {"id": "123", "status": status}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = MediaProvider(model, 100000, HTTPTransport(model, client=client))
+    try:
+        with pytest.raises(MediaJobFailed):
+            await provider.poll_video("123")
+    finally:
+        await provider.close()

@@ -77,6 +77,22 @@ class MediaProvider:
         self.model.require(
             Capability.IMAGE_TO_VIDEO if source is not None else Capability.TEXT_TO_VIDEO
         )
+        if self.model.backend.kind == "minimax-video":
+            if len(prompt) > 7000:
+                raise BotError("MiniMax video prompts must be at most 7000 characters.")
+            params = self.model.parameters
+            result = await self.http.request(
+                "POST",
+                "video_generation",
+                json={
+                    "model": self.model.model,
+                    "content": [{"type": "text", "text": prompt}],
+                    "resolution": params.get("resolution", "2K"),
+                    "duration": params.get("duration_seconds", 4),
+                    "ratio": params.get("aspect_ratio", "16:9"),
+                },
+            )
+            return self.operation(result.get("task_id"))
         if self.model.backend.kind == "xai":
             if source is not None:
                 raise BotError("This xAI adapter implements text-to-video only.")
@@ -115,6 +131,10 @@ class MediaProvider:
         return self.operation(result.get("name"))
 
     def operation(self, value: Any) -> str:
+        if self.model.backend.kind == "minimax-video":
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+                raise BotError("Provider returned an invalid video task ID.")
+            return value
         if self.model.backend.kind == "xai":
             try:
                 if not isinstance(value, str) or str(uuid.UUID(value)) != value:
@@ -129,6 +149,24 @@ class MediaProvider:
         return value
 
     async def poll_video(self, operation: str) -> Artifact | None:
+        if self.model.backend.kind == "minimax-video":
+            result = await self.http.request(
+                "GET", "query/video_generation/" + self.operation(operation)
+            )
+            task = result.get("task")
+            if not isinstance(task, dict) or task.get("id") != operation:
+                raise BotError("Invalid MiniMax video task response.")
+            status = task.get("status")
+            if status in ("failed", "cancelled") or task.get("error"):
+                raise MediaJobFailed("Video generation failed or was cancelled at MiniMax.")
+            if status in ("queued", "running"):
+                return None
+            if status != "succeeded":
+                raise BotError("Invalid MiniMax video task status.")
+            content = task.get("content")
+            if not isinstance(content, dict) or not content.get("url"):
+                raise MediaJobFailed("MiniMax returned no video artifact.")
+            return await self.download(content["url"])
         if self.model.backend.kind == "xai":
             result = await self.http.request("GET", "videos/" + self.operation(operation))
             status = result.get("status")
@@ -178,6 +216,8 @@ class MediaProvider:
                     or host.endswith(".googleusercontent.com")
                 )
             )
+            if self.model.backend.kind == "minimax-video":
+                allowed = host in {"video-product.cdn.minimax.io", "cdn.hailuoai.com"}
             if (
                 parsed.scheme != "https"
                 or parsed.username

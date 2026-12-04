@@ -130,6 +130,7 @@ channel, or `/private` to return to your separate private conversation.
 | Google Gemini | Text chat; Veo text-to-video and image-to-video | `GEMINI_API_KEY` |
 | xAI Grok | Text chat; image search; text-to-video | `XAI_API_KEY` |
 | DeepSeek | Text chat | `DEEPSEEK_API_KEY` |
+| MiniMax H3 | Text-to-video | `MINIMAX_API_KEY` |
 | Local/custom servers | Compatible text Chat Completions | Optional administrator-configured key |
 | Codex, Claude Code, Grok Build CLI | Isolated text conversations and explicit session resumption | API key or native account login |
 
@@ -281,6 +282,11 @@ Attach a PNG/JPEG to `/draw` to edit it. The OpenAI image example requests low
 quality at 1024×1024. The xAI video example requests one second at 480p; the `video`
 alias uses Gemini Veo and also accepts image input. API charges apply separately
 from CLI subscriptions.
+
+For MiniMax H3, set `MINIMAX_API_KEY` and use
+`/video prompt:A sailboat crossing a lake model:h3_video`. The example generates
+a four-second 2K video from text. Configure `duration_seconds` from 4 to 15 in
+`config.toml`.
 
 Video jobs show an ID while processing. `/job` resumes retrieval after a restart,
 without another generation POST. `/cancel` stops local waiting; submitted remote

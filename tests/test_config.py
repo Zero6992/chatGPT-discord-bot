@@ -103,3 +103,24 @@ def test_custom_key_and_new_model_id(tmp_path, monkeypatch):
     monkeypatch.setenv("CUSTOM_KEY", "example")
     assert settings.models["local"].backend.key() == "example"
     assert settings.models["local"].model == "new-model-without-code-changes"
+
+
+def test_h3_video_configuration(tmp_path):
+    regional = EXAMPLE.replace(
+        '# base_url = "https://api.minimaxi.com/v2"', 'base_url = "https://api.minimaxi.com/v2"'
+    )
+    model = load_settings(write(tmp_path, regional)).models["h3_video"]
+    assert model.backend.base_url == "https://api.minimaxi.com/v2"
+    assert model.capabilities == {Capability.TEXT_TO_VIDEO}
+
+    for original, invalid in (
+        ('resolution = "2K"', 'resolution = "720p"'),
+        ("duration_seconds = 4", "duration_seconds = 3"),
+        (
+            'resolution = "2K", aspect_ratio = "16:9"',
+            'resolution = "2K", aspect_ratio = "adaptive"',
+        ),
+        ("api.minimaxi.com/v2", "invalid.example/v2"),
+    ):
+        with pytest.raises(BotError):
+            load_settings(write(tmp_path, regional.replace(original, invalid)))
