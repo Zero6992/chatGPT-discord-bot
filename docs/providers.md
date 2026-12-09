@@ -95,7 +95,7 @@ parameter dictionary is accepted.
 | Anthropic chat | `max_output_tokens` (translated to `max_tokens`; default 1024) |
 | Gemini chat | `max_output_tokens`, `temperature`, `top_p` |
 | DeepSeek chat | `max_output_tokens` → `max_tokens`, `thinking` (`enabled`/`disabled`), `reasoning_effort` |
-| Compatible chat | `max_output_tokens` → `max_tokens`, `temperature`, `top_p` |
+| Compatible chat | `max_output_tokens` → `max_tokens`, `temperature`, `top_p`, `reasoning_effort` |
 | CLI text | None; model selection only |
 | OpenAI image | `size`, `quality` (validated in configuration) |
 | xAI image search | `max_turns` (1–3), `max_output_tokens`; fixed server-side search tool |
@@ -143,3 +143,27 @@ HTTP is allowed only on loopback; use an HTTPS reverse proxy for other hosts.
 URLs with embedded credentials, query strings or fragments are rejected. Provider
 origins are fixed for official adapters. Discord commands can select configured
 aliases but cannot alter URLs, credentials or model IDs.
+
+
+### MiniMax M4
+
+The compatible chat backend can use MiniMax directly. Set the regional API key
+in `MINIMAX_API_KEY`, add the alias below, and select `m4` in Discord. For a
+China-region key, use `https://api.minimaxi.com/v1`.
+
+```toml
+[backends.minimax_chat]
+kind = "compatible"
+base_url = "https://api.minimax.io/v1"
+api_key_env = "MINIMAX_API_KEY"
+
+[models.m4]
+backend = "minimax_chat"
+model = "MiniMax-M4"
+capabilities = ["chat"]
+parameters = { reasoning_effort = "high" }
+```
+
+MiniMax accepts `low`, `medium`, `high`, `xhigh`, and `max`. Omit the parameter
+to use the server default. Other compatible servers may support a different
+subset. [MiniMax model invocation](https://platform.minimax.io/docs/guides/text-generation)

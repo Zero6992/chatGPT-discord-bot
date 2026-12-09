@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from src.config import OFFICIAL_URLS, Backend
+from src.config import OFFICIAL_URLS, Backend, load_settings
 from src.domain import BotError, Capability, Message
 from src.providers import APIProvider, HTTPTransport
 
@@ -209,3 +209,47 @@ async def test_timeout_and_capability_rejection(model):
         await provider.complete([])
     assert len(calls) == 1
     await provider.close()
+
+
+@pytest.mark.parametrize("host", ["api.minimax.io", "api.minimaxi.com"])
+@pytest.mark.parametrize("effort", [None, "low", "medium", "high", "xhigh", "max"])
+async def test_compatible_minimax_effort_reaches_chat_request(tmp_path, monkeypatch, host, effort):
+    config = tmp_path / "config.toml"
+    text = (
+        Path("config.example.toml").read_text()
+        + f"""
+[backends.minimax]
+kind = "compatible"
+base_url = "https://{host}/v1"
+api_key_env = "MINIMAX_API_KEY"
+
+[models.m4]
+backend = "minimax"
+model = "MiniMax-M4"
+capabilities = ["chat"]
+"""
+    )
+    if effort:
+        text += f'parameters = {{ reasoning_effort = "{effort}" }}'
+    config.write_text(text)
+    monkeypatch.setenv("MINIMAX_API_KEY", "fixture")
+    model = load_settings(config).models["m4"]
+    seen = []
+
+    def respond(request):
+        seen.append(request)
+        return httpx.Response(200, json=FIXTURES["compatible"])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = APIProvider(model, HTTPTransport(model, client=client))
+        result = await provider.complete([Message("user", "Hello")])
+    assert result.text == "Hello from the model."
+    assert len(seen) == 1
+    assert str(seen[0].url) == f"https://{host}/v1/chat/completions"
+    assert seen[0].headers["authorization"] == "Bearer fixture"
+    body = json.loads(seen[0].content)
+    assert body["model"] == "MiniMax-M4"
+    if effort:
+        assert body["reasoning_effort"] == effort
+    else:
+        assert "reasoning_effort" not in body
