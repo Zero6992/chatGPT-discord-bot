@@ -47,7 +47,7 @@ CHAT_PARAMS = {
     "anthropic": {"max_output_tokens"},
     "gemini": {"max_output_tokens", "temperature", "top_p"},
     "deepseek": {"max_output_tokens", "reasoning_effort", "thinking"},
-    "compatible": {"max_output_tokens", "temperature", "top_p"},
+    "compatible": {"max_output_tokens", "temperature", "top_p", "reasoning_effort"},
     **{kind: set() for kind in CLI_KINDS},
 }
 
@@ -318,11 +318,10 @@ def load_settings(path: Path) -> Settings:
                     type(params[key]) not in (int, float) or not 0 <= params[key] <= maximum
                 ):
                     raise BotError(f"Invalid {key} parameter.")
-            if "reasoning_effort" in params and params["reasoning_effort"] not in {
-                "low",
-                "medium",
-                "high",
-            }:
+            efforts = {"low", "medium", "high"}
+            if backend.kind == "compatible":
+                efforts.update(("xhigh", "max"))
+            if "reasoning_effort" in params and params["reasoning_effort"] not in efforts:
                 raise BotError("Unsupported reasoning effort.")
             if "thinking" in params and params["thinking"] not in {"enabled", "disabled"}:
                 raise BotError("Invalid thinking parameter.")
